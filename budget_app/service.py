@@ -1,7 +1,10 @@
 import heapq
 import re
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from .decorators import AppError
 from .models import Transaction
@@ -46,14 +49,31 @@ class LedgerService:
     def add(self, item: Transaction) -> None:
         self.transactions.add(item)
 
-    def latest(self, limit: int) -> list[Transaction]:
-        """전체를 쌓아두지 않고 최신 limit건만 골라낸다."""
-        top = heapq.nlargest(
-            limit,
-            enumerate(self.transactions.stream()),
-            key=lambda pair: (pair[1].date, pair[0]),
-        )
+    def search(
+        self, limit: int, match: Callable[[Transaction], bool] = lambda t: True
+    ) -> list[Transaction]:
+        """한 건씩 걸러서 최신 limit건만 남긴다."""
+        found = (p for p in enumerate(self.transactions.stream()) if match(p[1]))
+        top = heapq.nlargest(limit, found, key=lambda p: (p[1].date, p[0]))
         return [item for _, item in top]
+
+    def _find(self, item_id: str) -> Transaction:
+        for item in self.transactions.stream():
+            if item.id == item_id:
+                return item
+        raise AppError(f"없는 데이터예요: {item_id} (list로 id를 확인해 주세요)")
+
+    def update(self, item_id: str, changes: dict[str, Any]) -> None:
+        new_item = replace(self._find(item_id), **changes)
+        self.transactions.replace_all(
+            new_item if t.id == item_id else t for t in self.transactions.stream()
+        )
+
+    def delete(self, item_id: str) -> None:
+        self._find(item_id)
+        self.transactions.replace_all(
+            t for t in self.transactions.stream() if t.id != item_id
+        )
 
     def add_category(self, name: str) -> None:
         name = name.strip()

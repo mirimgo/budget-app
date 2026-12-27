@@ -9,12 +9,15 @@ from .service import LedgerService, check_amount, check_date, check_type
 
 
 def ask(label: str, check: Callable[[str], Any]) -> Any:
-    """올바른 값이 들어올 때까지 다시 묻는다."""
     while True:
         try:
             return check(input(f"{label}: ").strip())
         except AppError as e:
             print(e)
+
+
+def split_tags(text: str) -> list[str]:
+    return [t.strip() for t in text.split(",") if t.strip()]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,6 +36,23 @@ def build_parser() -> argparse.ArgumentParser:
     listing = make(commands, "list", "거래 목록")
     listing.add_argument("-limit", "--limit", type=int, default=10, help="출력 개수")
 
+    search = make(commands, "search", "거래 검색")
+    search.add_argument("-from", "--from", dest="start", help="시작 날짜")
+    search.add_argument("-to", "--to", dest="end", help="끝 날짜")
+    search.add_argument("-category", "--category")
+    search.add_argument("-type", "--type")
+    search.add_argument("-q", "--q", help="메모 키워드")
+    search.add_argument("-tag", "--tag")
+    search.add_argument("-limit", "--limit", type=int, default=50)
+
+    update = make(commands, "update", "거래 수정")
+    update.add_argument("-id", "--id", required=True)
+    for name in ("date", "type", "category", "amount", "memo", "tags"):
+        update.add_argument(f"-{name}", f"--{name}")
+
+    delete = make(commands, "delete", "거래 삭제")
+    delete.add_argument("-id", "--id", required=True)
+
     category = make(commands, "category", "카테고리 관리", help_opt)
     actions = category.add_subparsers(dest="action", required=True)
     make(actions, "list", "목록")
@@ -41,35 +61,83 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def show(item: Transaction) -> None:
-    tags = ",".join(item.tags)
-    print(f"{item.id} | {item.date} | {item.type} | {item.category} | "
-          f"{item.amount:,}원 | {item.memo} | {tags}")
+def show(items: list[Transaction]) -> None:
+    for t in items:
+        print(f"{t.id} | {t.date} | {t.type} | {t.category} | "
+              f"{t.amount:,}원 | {t.memo} | {','.join(t.tags)}")
+    if not items:
+        print("해당하는 거래가 없어요.")
+
+
+def add(service: LedgerService) -> None:
+    item = Transaction(
+        date=ask("날짜(YYYY-MM-DD)", check_date),
+        type=ask("타입(income/expense)", check_type),
+        category=ask("카테고리", service.check_category),
+        amount=ask("금액", check_amount),
+        memo=input("메모(선택): ").strip(),
+        tags=split_tags(input("태그(선택, 쉼표 구분): ")),
+    )
+    service.add(item)
+    print(f"저장했어요! id: {item.id}")
+
+
+def search(service: LedgerService, args: argparse.Namespace) -> None:
+    start = check_date(args.start) if args.start else "0000-00-00"
+    end = check_date(args.end) if args.end else "9999-99-99"
+    if start > end:
+        raise AppError("--from이 --to보다 늦어요.")
+    if args.type:
+        check_type(args.type)
+
+    def match(t: Transaction) -> bool:
+        return (start <= t.date <= end
+                and (not args.category or t.category == args.category)
+                and (not args.type or t.type == args.type)
+                and (not args.q or args.q.lower() in t.memo.lower())
+                and (not args.tag or args.tag in t.tags))
+
+    show(service.search(args.limit, match))
+
+
+def update(service: LedgerService, args: argparse.Namespace) -> None:
+    checks = {
+        "date": check_date,
+        "type": check_type,
+        "category": service.check_category,
+        "amount": check_amount,
+        "memo": str,
+        "tags": split_tags,
+    }
+    changes = {
+        name: check(getattr(args, name))
+        for name, check in checks.items()
+        if getattr(args, name) is not None
+    }
+    if not changes:
+        raise AppError("바꿀 항목이 없어요. 예: --amount 5000")
+    service.update(args.id, changes)
+    print("수정했어요.")
 
 
 @handle_errors
 def run(args: argparse.Namespace) -> None:
     service = LedgerService(Path(args.data_dir))
 
+    if args.command in ("list", "search") and args.limit <= 0:
+        raise AppError("--limit은 1 이상이어야 해요.")
+
     if args.command == "add":
-        item = Transaction(
-            date=ask("날짜(YYYY-MM-DD)", check_date),
-            type=ask("타입(income/expense)", check_type),
-            category=ask("카테고리", service.check_category),
-            amount=ask("금액", check_amount),
-            memo=input("메모(선택): ").strip(),
-            tags=[t.strip() for t in input("태그(선택, 쉼표 구분): ").split(",") if t.strip()],
-        )
-        service.add(item)
-        print(f"저장했어요! id: {item.id}")
+        add(service)
     elif args.command == "list":
-        if args.limit <= 0:
-            raise AppError("--limit은 1 이상이어야 해요.")
-        items = service.latest(args.limit)
-        for item in items:
-            show(item)
-        if not items:
-            print("거래가 없어요. add로 추가해 보세요.")
+        show(service.search(args.limit))
+    elif args.command == "search":
+        search(service, args)
+    elif args.command == "update":
+        update(service, args)
+    elif args.command == "delete":
+        service.delete(args.id)
+        print("삭제했어요.")
     elif args.action == "add":
         service.add_category(args.name)
         print(f"카테고리를 추가했어요: {args.name}")
