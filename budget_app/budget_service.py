@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 
 from .decorators import AppError
+from .safety import locked
 from .storage import BudgetStore, TransactionRepository
 
 
@@ -17,6 +18,7 @@ class BudgetService:
         self.transactions = TransactionRepository(data_dir)
         self.budgets = BudgetStore(data_dir)
 
+    @locked
     def set_budget(self, month: str, amount: int) -> None:
         self.budgets.set(month, amount)
 

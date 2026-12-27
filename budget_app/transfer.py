@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .decorators import AppError
 from .models import Transaction
+from .safety import locked
 from .service import LedgerService, check_amount, check_date, check_type
 
 FIELDS = ["date", "type", "category", "amount", "memo", "tags"]
@@ -28,6 +29,7 @@ def export_csv(service: LedgerService, out: Path, start: str, end: str) -> int:
     return count
 
 
+@locked
 def import_csv(service: LedgerService, source: Path) -> int:
     if not source.is_file():
         raise AppError(f"파일이 없어요: {source} (경로를 확인해 주세요)")

@@ -8,6 +8,7 @@ from typing import Any
 
 from .decorators import AppError
 from .models import Transaction
+from .safety import locked
 from .storage import BudgetStore, CategoryStore, TransactionRepository
 
 
@@ -47,6 +48,7 @@ class LedgerService:
             )
         return name
 
+    @locked
     def add(self, item: Transaction) -> None:
         self.transactions.add(item)
 
@@ -64,18 +66,21 @@ class LedgerService:
                 return item
         raise AppError(f"없는 데이터예요: {item_id} (list로 id를 확인해 주세요)")
 
+    @locked
     def update(self, item_id: str, changes: dict[str, Any]) -> None:
         new_item = replace(self._find(item_id), **changes)
         self.transactions.replace_all(
             new_item if t.id == item_id else t for t in self.transactions.stream()
         )
 
+    @locked
     def delete(self, item_id: str) -> None:
         self._find(item_id)
         self.transactions.replace_all(
             t for t in self.transactions.stream() if t.id != item_id
         )
 
+    @locked
     def add_category(self, name: str) -> None:
         name = name.strip()
         names = self.categories.load()
@@ -83,6 +88,7 @@ class LedgerService:
             raise AppError("이름이 비었거나 이미 있는 카테고리예요.")
         self.categories.save(names + [name])
 
+    @locked
     def remove_category(self, name: str) -> None:
         names = self.categories.load()
         if name not in names:
