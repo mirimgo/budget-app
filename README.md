@@ -103,3 +103,34 @@ CSV는 사람이 표 프로그램으로 편집하거나 다른 곳과 주고받�
 
 제너레이터는 메모리 사용을 줄이지만 읽는 시간은 줄이지 않습니다. list와 search는 최신 N건만 메모리에 남깁니다.
 위 개선안은 아직 구현하지 않은 계획입니다.
+
+## 클래스별 책임
+
+| 클래스 | 맡는 일 | 맡지 않는 일 |
+|---|---|---|
+| Transaction | 거래 1건의 데이터와 dict 변환 | 파일 저장 |
+| TransactionRepository, CategoryStore, BudgetStore | 각 파일 읽기와 쓰기 | 화면 입출력 |
+| LedgerService | 거래 검색·수정·삭제, 카테고리 규칙 | 파일 형식 처리 |
+| BudgetService | 월별 합계와 예산 비교 | 명령 해석 |
+
+저장 방식이 바뀌면 저장소 클래스를, 업무 규칙이 바뀌면 서비스 클래스를 중심으로 고치도록 나눴습니다.
+
+## 덮어쓰기 충돌과 백업 방침
+- 임시 파일을 완성한 뒤 교체하므로, 쓰는 도중 멈춰도 반쯤 쓰인 원본이 남을 위험을 줄입니다.
+- 파일 잠금은 구현하지 않았습니다. 동시에 두 곳에서 실행하면 변경이 사라질 수 있으므로 한 번에 하나만 실행하는 것을 전제로 합니다.
+- 자동 백업은 없습니다. 중요한 작업 전에는 `cp -r data data-backup`으로 복사합니다.
+- 개선 계획: 잠금 파일, 실행마다 다른 임시 파일 이름, 저장 전 자동 백업.
+
+## 공통 기능 분리와 재사용
+- handle_errors와 log_time은 모든 명령이 지나가는 run 함수에 적용했습니다. 명령마다 같은 예외 처리와 시간 측정 코드를 반복하지 않기 위해서입니다.
+- 검증은 값마다 규칙이 달라 데코레이터 대신 함수로 분리했습니다.
+
+| 검증 함수 | 사용하는 곳 |
+|---|---|
+| check_date | add, update, search, export, import |
+| check_type | add, update, search, import |
+| check_amount | add, update, import, budget set |
+| check_category | add, update, import |
+| check_month | summary, export, budget set |
+
+규칙을 한 함수에서 고치면 그 함수를 쓰는 모든 명령에 함께 반영됩니다.
