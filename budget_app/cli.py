@@ -3,6 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .budget_service import BudgetService, check_month
 from .decorators import AppError, handle_errors
 from .models import Transaction
 from .service import LedgerService, check_amount, check_date, check_type
@@ -58,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
     make(actions, "list", "목록")
     make(actions, "add", "추가").add_argument("name")
     make(actions, "remove", "삭제").add_argument("name")
+
+    summary = make(commands, "summary", "월별 요약")
+    summary.add_argument("-month", "--month", required=True)
+    summary.add_argument("-top", "--top", type=int, default=3)
+
+    budget = make(commands, "budget", "예산 관리", help_opt)
+    budget_actions = budget.add_subparsers(dest="action", required=True)
+    budget_set = make(budget_actions, "set", "예산 설정")
+    budget_set.add_argument("-month", "--month", required=True)
+    budget_set.add_argument("-amount", "--amount", required=True)
     return parser
 
 
@@ -138,6 +149,15 @@ def run(args: argparse.Namespace) -> None:
     elif args.command == "delete":
         service.delete(args.id)
         print("삭제했어요.")
+    elif args.command == "summary":
+        if args.top <= 0:
+            raise AppError("--top은 1 이상이어야 해요.")
+        report = BudgetService(Path(args.data_dir)).report(check_month(args.month), args.top)
+        print("\n".join(report))
+    elif args.command == "budget":
+        BudgetService(Path(args.data_dir)).set_budget(
+            check_month(args.month), check_amount(args.amount))
+        print("예산을 저장했어요.")
     elif args.action == "add":
         service.add_category(args.name)
         print(f"카테고리를 추가했어요: {args.name}")
