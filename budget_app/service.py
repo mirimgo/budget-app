@@ -8,7 +8,7 @@ from typing import Any
 
 from .decorators import AppError
 from .models import Transaction
-from .storage import CategoryStore, TransactionRepository
+from .storage import BudgetStore, CategoryStore, TransactionRepository
 
 
 def check_date(text: str) -> str:
@@ -37,6 +37,7 @@ class LedgerService:
     def __init__(self, data_dir: Path) -> None:
         self.transactions = TransactionRepository(data_dir)
         self.categories = CategoryStore(data_dir)
+        BudgetStore(data_dir)  # 첫 실행 때 예산 파일도 생성
 
     def check_category(self, name: str) -> str:
         names = self.categories.load()
