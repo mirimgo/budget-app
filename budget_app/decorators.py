@@ -1,4 +1,5 @@
 import sys
+import time
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -26,4 +27,17 @@ def handle_errors(func: Callable[..., None]) -> Callable[..., int]:
         except Exception as e:
             print(f"예상하지 못한 오류: {e}\n힌트: 저장 파일 형식을 확인해 주세요.", file=sys.stderr)
         return 1
+    return wrapper
+
+
+def log_time(func: Callable[..., None]) -> Callable[..., None]:
+    """실행한 명령과 걸린 시간을 기록한다."""
+    @wraps(func)
+    def wrapper(args: Any) -> None:
+        start = time.perf_counter()
+        try:
+            func(args)
+        finally:
+            seconds = time.perf_counter() - start
+            print(f"[로그] {args.command} 실행 ({seconds:.3f}초)", file=sys.stderr)
     return wrapper

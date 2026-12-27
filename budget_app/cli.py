@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from .budget_service import BudgetService, check_month
-from .decorators import AppError, handle_errors
+from .decorators import AppError, handle_errors, log_time
 from .models import Transaction
 from .transfer import export_csv, import_csv
 from .service import LedgerService, check_amount, check_date, check_type
@@ -22,6 +22,12 @@ def split_tags(text: str) -> list[str]:
     return [t.strip() for t in text.split(",") if t.strip()]
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.exit(2, f"오류: 명령을 이해하지 못했어요. ({message})\n"
+                     f"힌트: {self.prog} --help 로 사용법을 확인해 주세요.\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     help_opt = argparse.ArgumentParser(add_help=False)
     help_opt.add_argument("-h", "-help", "--help", action="help", help="사용법 보기")
@@ -31,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     def make(group: Any, name: str, text: str, parent=common) -> argparse.ArgumentParser:
         return group.add_parser(name, help=text, parents=[parent], add_help=False)
 
-    parser = argparse.ArgumentParser(prog="budget_app", parents=[help_opt], add_help=False)
+    parser = Parser(prog="budget_app", parents=[help_opt], add_help=False)
     commands = parser.add_subparsers(dest="command", required=True)
 
     make(commands, "add", "거래 추가")
@@ -142,6 +148,7 @@ def update(service: LedgerService, args: argparse.Namespace) -> None:
 
 
 @handle_errors
+@log_time
 def run(args: argparse.Namespace) -> None:
     service = LedgerService(Path(args.data_dir))
 
