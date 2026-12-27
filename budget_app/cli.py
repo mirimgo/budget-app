@@ -6,6 +6,7 @@ from typing import Any
 from .budget_service import BudgetService, check_month
 from .decorators import AppError, handle_errors
 from .models import Transaction
+from .transfer import export_csv, import_csv
 from .service import LedgerService, check_amount, check_date, check_type
 
 
@@ -69,6 +70,15 @@ def build_parser() -> argparse.ArgumentParser:
     budget_set = make(budget_actions, "set", "예산 설정")
     budget_set.add_argument("-month", "--month", required=True)
     budget_set.add_argument("-amount", "--amount", required=True)
+
+    export = make(commands, "export", "CSV로 내보내기")
+    export.add_argument("-out", "--out", required=True)
+    export.add_argument("-month", "--month")
+    export.add_argument("-from", "--from", dest="start")
+    export.add_argument("-to", "--to", dest="end")
+
+    importing = make(commands, "import", "CSV 가져오기")
+    importing.add_argument("-from", "--from", dest="source", required=True)
     return parser
 
 
@@ -158,6 +168,19 @@ def run(args: argparse.Namespace) -> None:
         BudgetService(Path(args.data_dir)).set_budget(
             check_month(args.month), check_amount(args.amount))
         print("예산을 저장했어요.")
+    elif args.command == "export":
+        if not (args.month or args.start or args.end):
+            raise AppError("--month 또는 --from/--to 조건이 필요해요.")
+        start = check_date(args.start) if args.start else "0000-00-00"
+        end = check_date(args.end) if args.end else "9999-99-99"
+        if args.month:
+            month = check_month(args.month)
+            start, end = max(start, month + "-01"), min(end, month + "-31")
+        count = export_csv(service, Path(args.out), start, end)
+        print(f"{count}건을 내보냈어요: {args.out}")
+    elif args.command == "import":
+        count = import_csv(service, Path(args.source))
+        print(f"{count}건을 가져왔어요.")
     elif args.action == "add":
         service.add_category(args.name)
         print(f"카테고리를 추가했어요: {args.name}")
